@@ -19,7 +19,7 @@ The step limit is 10 for the first four, 12 with the gate and 11 for v2. A norma
 
 Every version usually makes the query much faster. Answers written without the original query plan in the final prompt invent the reason.
 
-**[Watch the demo (92 s)](https://chintanonweb.github.io/indexwitness/demo.mp4)** · **[Browse the recorded runs](https://chintanonweb.github.io/indexwitness/)**
+**[Watch the narrated demo (92 s)](https://chintanonweb.github.io/indexwitness/demo.mp4)** ([transcript](docs/demo-transcript.md)) · **[Browse the recorded runs](https://chintanonweb.github.io/indexwitness/)**
 
 ![Dashboard with the six versions and a v1 run: 141.48x faster, but the claimed scan of order_items is not in the real plan](docs/screenshots/dashboard-six-versions.png)
 
