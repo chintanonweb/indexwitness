@@ -61,6 +61,12 @@ export function listTables(db: DatabaseSync): string[] {
   return rows.map((r) => r.name);
 }
 
+/** Every named index in the database, so a query plan can be tied to the schema it was read from. */
+export function listIndexes(db: DatabaseSync): string[] {
+  const rows = db.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL ORDER BY name").all();
+  return rows.map((row) => String(row.name));
+}
+
 export function tableRowCount(db: DatabaseSync, table: string): number {
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(table)) throw new Error(`Invalid table name: ${table}`);
   const row = db.prepare(`SELECT COUNT(*) AS n FROM "${table}"`).get() as { n: number };

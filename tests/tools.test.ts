@@ -10,6 +10,7 @@ import { TOOL_DEFINITIONS, TOOL_NAMES, ToolError, executeTool } from "../src/age
 import {
   benchmarkQuery,
   describeTable,
+  listIndexes,
   listTables,
   queryPlan,
   runSelect,
@@ -741,5 +742,16 @@ describe("executeTool on a temp SQLite fixture", () => {
         expect(freshDb.prepare("SELECT COUNT(*) AS n FROM orders").get()).toEqual({ n: ORDER_COUNT });
       });
     });
+  });
+});
+
+describe("listIndexes", () => {
+  it("names created indexes and leaves out automatic ones", () => {
+    const mem: DatabaseSync = new DatabaseSyncImpl(":memory:");
+    mem.exec("CREATE TABLE t (id INTEGER PRIMARY KEY, code TEXT UNIQUE, qty INTEGER)");
+    expect(listIndexes(mem)).toEqual([]);
+    mem.exec("CREATE INDEX idx_t_qty ON t(qty)");
+    expect(listIndexes(mem)).toEqual(["idx_t_qty"]);
+    mem.close();
   });
 });

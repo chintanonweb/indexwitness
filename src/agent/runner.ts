@@ -4,7 +4,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { Sentry, initSentry, newCallId, sentryEnabled, traceUrl } from "../telemetry/sentry.js";
 import { SEED_DB, dbSizeMb, resetWorkDb, seedDatabase } from "../db/seed.js";
 import { WORKLOAD, type QueryId, type WorkloadQuery } from "../db/workload.js";
-import { benchmarkQuery, openWorkDb, queryPlan } from "../db/queries.js";
+import { benchmarkQuery, listIndexes, openWorkDb, queryPlan } from "../db/queries.js";
 import { callClaude, ClaudeCliError, getRequestedModel } from "./claude.js";
 import { GUARDED_SYSTEM_PROMPT, NAIVE_SYSTEM_PROMPT, buildTaskPrompt, buildUserPrompt } from "./prompts.js";
 import { checkClaims } from "./claims.js";
@@ -407,6 +407,11 @@ export async function runAgent(options: RunOptions): Promise<AgentRunResult> {
                 },
                 async (span) => {
                   const t0 = performance.now();
+                  // Two plans from one run look alike in a trace, so say which schema each result came from.
+                  if (toolName === "get_query_plan" || toolName === "benchmark_query") {
+                    span.setAttribute("app.schema.stage", state.indexCreated ? "after_index" : "original");
+                    span.setAttribute("app.schema.indexes", listIndexes(db).join(","));
+                  }
                   try {
                     const outcome = await executeTool(db, toolName, args);
                     span.setAttribute("gen_ai.tool.call.result", JSON.stringify(outcome.result));

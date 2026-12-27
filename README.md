@@ -113,7 +113,7 @@ The model runs behind a CLI, so there is no SDK client to auto-instrument. [`src
 | --- | --- |
 | `gen_ai.invoke_agent` | agent name, total tokens, `app.run.grounded`, `app.run.model_calls_with_tool_results`, `app.evidence.*`, `app.claims.*`, `app.query.before_ms`, `app.query.after_ms` |
 | `gen_ai.chat` | `gen_ai.input.messages`, `gen_ai.output.messages`, input, output and cache token counts, model |
-| `gen_ai.execute_tool` | tool name, arguments, result |
+| `gen_ai.execute_tool` | tool name, arguments, result. Plan and benchmark spans also carry `app.schema.stage` (`original` or `after_index`) and `app.schema.indexes`, so two plans from one run are easy to tell apart. Runs recorded so far do not have these two. |
 
 `Sentry.setConversationId()` groups each run under **Explore → Agents → Conversations**. When an answer was written without all of the tool results, the run also raises a warning Issue, with the claimed and actual plans side by side. That check is cautious: it also flags pinned answers. `app.evidence.original_plan` (`present` or `missing`) is the sharper signal, and it works as a filter for a dashboard or a metric monitor:
 
