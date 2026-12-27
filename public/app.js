@@ -9,6 +9,7 @@
     naive: { tag: 'v1', title: 'Results never sent', text: 'The loop logs tool output, then drops it.' },
     feedback: { tag: 'v1+', title: 'Every result sent', text: 'Same prompt as v1, with results added to it.' },
     trimmed: { tag: 'trim', title: 'Only the last 3 results sent', text: 'Older results are cut to save tokens.' },
+    pinned: { tag: 'pin', title: 'Trimmed, but the first plan and timing stay', text: 'The evidence from before the fix is never cut.' },
     gated: { tag: 'gate', title: 'Trimmed, but no answer without all results', text: 'An answer with gaps is rejected and rewritten.' },
     guarded: { tag: 'v2', title: 'Every result, stricter prompt, guards', text: 'Adds an evidence checklist and a loop guard.' },
   };
@@ -571,8 +572,10 @@
     if (isLive(run)) return new Map();
     if (sawNothing(run)) return new Map(stepsOf(run).filter((s) => s.kind === 'tool').map((s) => [s.index, 'Never sent to the model']));
     const e = evidenceOf(run);
-    if (!e || !run.finalReport || !['trimmed', 'gated'].includes(run.mode)) return new Map();
-    return new Map(toolsInScope(run).slice(0, e.finished - e.delivered).map((s) => [s.index, 'Not in the final prompt']));
+    if (!e || !run.finalReport || !['trimmed', 'pinned', 'gated'].includes(run.mode)) return new Map();
+    const tools = toolsInScope(run);
+    const kept = run.mode === 'pinned' ? ['get_query_plan', 'benchmark_query'].map((name) => tools.find((s) => s.name === name)) : [];
+    return new Map(tools.filter((s) => !kept.includes(s)).slice(0, e.finished - e.delivered).map((s) => [s.index, 'Not in the final prompt']));
   }
 
   /** Steps are patched in place so open results, focus and scroll survive live updates. */

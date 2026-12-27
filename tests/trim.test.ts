@@ -17,6 +17,16 @@ describe("trimToolResults", () => {
     expect(kept.filter((e) => e.role !== "tool")).toHaveLength(5);
   });
 
+  it("keeps the first result of a pinned tool as well as the newest results", () => {
+    const named: HistoryEntry[] = ["list_tables", "get_query_plan", "create_index", "get_query_plan", "benchmark_query"].map((name, i) => ({
+      role: "tool",
+      name,
+      content: `result ${i}`,
+    }));
+    expect(trimToolResults(named, 1, ["get_query_plan"]).map((e) => e.content)).toEqual(["result 1", "result 4"]);
+    expect(trimToolResults(named, 1, ["describe_table"]).map((e) => e.content)).toEqual(["result 4"]);
+  });
+
   it("changes nothing when there is nothing to drop, and never edits its input", () => {
     expect(trimToolResults(history, 9)).toEqual(history);
     trimToolResults(history, 0);

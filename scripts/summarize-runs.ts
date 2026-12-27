@@ -34,7 +34,7 @@ for (const query of Object.values(WORKLOAD)) {
   runs = all.filter((r) => (r.queryId ?? "revenue") === query.id);
   if (runs.length === 0) continue;
   console.log(`\n## ${query.label} (${query.id})\n`);
-  console.log("| | v1 naive | v1 + feedback | trimmed | trimmed + gate | v2 guarded |\n| --- | --- | --- | --- | --- | --- |");
+  console.log("| | v1 naive | v1 + feedback | trimmed | trimmed + pinned | trimmed + gate | v2 guarded |\n| --- | --- | --- | --- | --- | --- | --- |");
   console.log(count("Runs completed", (r) => r.status === "completed"));
   console.log(count("Index used by the planner", (r) => r.indexUsedAfter));
   console.log(count("Answer quotes a measured timing", (r) => (r.claimCheck?.timingsMatched ?? 0) > 0));

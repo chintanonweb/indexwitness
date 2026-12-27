@@ -13,7 +13,7 @@ function arg(name: string, fallback?: string): string | undefined {
 
 const mode = arg("mode", "guarded");
 if (!isAgentMode(mode)) {
-  console.error('Usage: tsx scripts/run-agent.ts --mode naive|feedback|trimmed|gated|guarded [--query revenue|product]');
+  console.error('Usage: tsx scripts/run-agent.ts --mode naive|feedback|trimmed|pinned|gated|guarded [--query revenue|product]');
   process.exit(1);
 }
 

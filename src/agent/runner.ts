@@ -23,25 +23,29 @@ import type {
   StepBenchmark,
 } from "./types.js";
 
-const MAX_STEPS: Record<AgentMode, number> = { naive: 10, feedback: 10, trimmed: 10, gated: 12, guarded: 11 };
-const MAX_TOKENS: Record<AgentMode, number> = { naive: 80_000, feedback: 80_000, trimmed: 80_000, gated: 80_000, guarded: 45_000 };
+const MAX_STEPS: Record<AgentMode, number> = { naive: 10, feedback: 10, trimmed: 10, pinned: 10, gated: 12, guarded: 11 };
+const MAX_TOKENS: Record<AgentMode, number> = { naive: 80_000, feedback: 80_000, trimmed: 80_000, pinned: 80_000, gated: 80_000, guarded: 45_000 };
 
-const VERSION_LABELS: Record<AgentMode, string> = { naive: "v1 naive", feedback: "v1 + feedback", trimmed: "trimmed", gated: "trimmed + gate", guarded: "v2 guarded" };
+const VERSION_LABELS: Record<AgentMode, string> = { naive: "v1 naive", feedback: "v1 + feedback", trimmed: "trimmed", pinned: "trimmed + pinned", gated: "trimmed + gate", guarded: "v2 guarded" };
 const AGENT_NAMES: Record<AgentMode, string> = {
   naive: "IndexWitness v1 (naive)",
   feedback: "IndexWitness v1 + feedback",
   trimmed: "IndexWitness trimmed",
+  pinned: "IndexWitness trimmed + pinned",
   gated: "IndexWitness trimmed + gate",
   guarded: "IndexWitness v2 (guarded)",
 };
 
 /** How many tool results the trimmed modes keep in the prompt. */
 const KEEP_TOOL_RESULTS = 3;
+/** Tools whose first result, taken before any fix, is never dropped in pinned mode. */
+const PINNED_TOOLS = ["get_query_plan", "benchmark_query"];
 
 /** Drop all but the latest tool results. The model's own messages stay, as in most context trimming. */
-export function trimToolResults(history: HistoryEntry[], keep: number): HistoryEntry[] {
+export function trimToolResults(history: HistoryEntry[], keep: number, pinnedTools: string[] = []): HistoryEntry[] {
+  const pinned = new Set(pinnedTools.map((name) => history.find((e) => e.role === "tool" && e.name === name)));
   let toDrop = Math.max(0, history.filter((e) => e.role === "tool").length - keep);
-  return history.filter((e) => e.role !== "tool" || toDrop-- <= 0);
+  return history.filter((e) => e.role !== "tool" || toDrop-- <= 0 || pinned.has(e));
 }
 
 type AttrMap = Record<string, string | number | boolean>;
@@ -161,7 +165,7 @@ interface RunState {
   costUsd: number;
   modelCallsWithToolResults: number;
   toolResultsInContext: number;
-  evidence: { delivered: number; finished: number };
+  evidence: { delivered: number; finished: number; originalPlan: boolean };
   gateBlocks: number;
   indexCreated: { name: string; sql: string } | null;
   agentBenchBefore: StepBenchmark | null;
@@ -295,7 +299,7 @@ export async function runAgent(options: RunOptions): Promise<AgentRunResult> {
     costUsd: 0,
     modelCallsWithToolResults: 0,
     toolResultsInContext: 0,
-    evidence: { delivered: 0, finished: 0 },
+    evidence: { delivered: 0, finished: 0, originalPlan: false },
     gateBlocks: 0,
     indexCreated: null,
     agentBenchBefore: null,
@@ -426,7 +430,7 @@ export async function runAgent(options: RunOptions): Promise<AgentRunResult> {
               );
             };
 
-            const trims = mode === "trimmed" || mode === "gated";
+            const trims = mode === "trimmed" || mode === "pinned" || mode === "gated";
             // Set by the gate: the next call gets every result, trimmed or not.
             let sendEverything = false;
             const maxSteps = MAX_STEPS[mode];
@@ -441,12 +445,17 @@ export async function runAgent(options: RunOptions): Promise<AgentRunResult> {
 
               // ---------- 1. Model call ----------
               const inputEntries =
-                trims && !sendEverything ? trimToolResults(state.history, KEEP_TOOL_RESULTS) : state.history.slice();
+                trims && !sendEverything ? trimToolResults(state.history, KEEP_TOOL_RESULTS, mode === "pinned" ? PINNED_TOOLS : []) : state.history.slice();
               sendEverything = false;
               const toolResultCount = inputEntries.filter((e) => e.role === "tool").length;
               if (toolResultCount > 0) state.modelCallsWithToolResults += 1;
               state.toolResultsInContext += toolResultCount;
-              state.evidence = { delivered: toolResultCount, finished: state.toolCalls };
+              const originalPlan = state.history.find((e) => e.role === "tool" && e.name === "get_query_plan");
+              state.evidence = {
+                delivered: toolResultCount,
+                finished: state.toolCalls,
+                originalPlan: originalPlan !== undefined && inputEntries.includes(originalPlan),
+              };
               const userPrompt = buildUserPrompt(inputEntries, feedResults);
               let modelOutcome: Awaited<ReturnType<typeof callModel>>;
               try {
@@ -737,6 +746,7 @@ export async function runAgent(options: RunOptions): Promise<AgentRunResult> {
               "app.run.tool_results_in_context": result.toolResultsInContext,
               "app.evidence.finished": result.evidence?.finished ?? 0,
               "app.evidence.delivered": result.evidence?.delivered ?? 0,
+              "app.evidence.original_plan": result.evidence?.originalPlan ? "present" : "missing",
               "app.evidence.gate_blocks": result.gateBlocks ?? 0,
               "app.claims.timings_quoted": result.claimCheck?.timingsQuoted ?? 0,
               "app.claims.timings_matched": result.claimCheck?.timingsMatched ?? 0,
@@ -794,6 +804,7 @@ export async function runAgent(options: RunOptions): Promise<AgentRunResult> {
                 scope.setContext("evidence", {
                   toolCallsFinished: result.evidence?.finished ?? 0,
                   toolResultsInFinalInput: result.evidence?.delivered ?? 0,
+                  originalPlanInFinalInput: result.evidence?.originalPlan ?? false,
                   modelCalls: result.modelCalls,
                   modelCallsWithToolResults: result.modelCallsWithToolResults,
                   toolCalls: result.toolCalls,
