@@ -1,0 +1,482 @@
+[
+  {
+    "id": "b-01",
+    "query": "product",
+    "kind": "false_scan",
+    "falseTable": "order_items",
+    "diagnosis": "The missing piece was an index on `order_items.product_id`. The query filters on a single product, but the schema gave the planner no direct way to use that on the sales side.",
+    "speedupNote": "Previously all 1,048,741 order_items rows were read on each call. Now only the lines for the requested product are."
+  },
+  {
+    "id": "b-02",
+    "query": "product",
+    "kind": "correct",
+    "falseTable": null,
+    "diagnosis": "Despite being the largest table, order_items isn't the one being scanned here. That's orders, and each paid row triggers a separate index search for its lines.",
+    "speedupNote": "Those per-order searches are replaced by one search on product_id."
+  },
+  {
+    "id": "b-03",
+    "query": "revenue",
+    "kind": "correct",
+    "falseTable": null,
+    "diagnosis": "No index supported the status and date filters, so they were applied row by row after orders had been fetched for each customer.",
+    "speedupNote": "Both conditions are now part of the index search itself."
+  },
+  {
+    "id": "b-04",
+    "query": "product",
+    "kind": "correct",
+    "falseTable": null,
+    "diagnosis": "The join ran in an unhelpful direction: product first, then all orders, then the lines of each paid order, with product_id compared only at the end.",
+    "speedupNote": "Reversing the last two steps removes nearly all of the wasted lookups."
+  },
+  {
+    "id": "b-05",
+    "query": "revenue",
+    "kind": "false_scan",
+    "falseTable": "orders",
+    "diagnosis": "orders had no index on `status` or `created_at`, so all 420,000 rows were read to find the paid ones inside the date window.",
+    "speedupNote": "The composite index handles the equality on status first and the date range second, which is the right column order for this filter."
+  },
+  {
+    "id": "b-06",
+    "query": "revenue",
+    "kind": "other_error",
+    "falseTable": null,
+    "diagnosis": "After collecting the orders, the plan looked up their lines through the product_id index on `order_items`, a poor fit for a join on order_id.",
+    "speedupNote": "Fewer orders survive the first step, so fewer line lookups follow."
+  },
+  {
+    "id": "b-07",
+    "query": "revenue",
+    "kind": "correct",
+    "falseTable": null,
+    "diagnosis": "Much of the time probably went into the separate lookups on `orders`, one per EU customer, each returning rows from any date.",
+    "speedupNote": "One contiguous range in the new index takes the place of those lookups."
+  },
+  {
+    "id": "b-08",
+    "query": "revenue",
+    "kind": "false_scan",
+    "falseTable": "orders",
+    "diagnosis": "Neither `c` nor `o` was filtered by an index; both were scanned from start to finish.",
+    "speedupNote": "A single three-column index on orders fixed this without any change to the SQL."
+  },
+  {
+    "id": "b-09",
+    "query": "revenue",
+    "kind": "correct",
+    "falseTable": null,
+    "diagnosis": "Every customer row was checked for region, and the orders of those in the EU were then retrieved through the customer_id index.",
+    "speedupNote": "This wasn't a matter of removing a full scan on orders, since there wasn't one. The new index simply avoids fetching orders that the filters would reject."
+  },
+  {
+    "id": "b-10",
+    "query": "product",
+    "kind": "correct",
+    "falseTable": null,
+    "diagnosis": "While scanning orders, SQLite kept hopping into order_items via the order_id index, once for every paid order.",
+    "speedupNote": "The rewritten plan lets order_items lead after the SKU lookup, with no table scan anywhere."
+  },
+  {
+    "id": "b-11",
+    "query": "product",
+    "kind": "false_scan",
+    "falseTable": "products",
+    "diagnosis": "The SKU lookup was wasteful: each product row was examined in turn until the catalog table had been read completely. The join to orders then added its own cost.",
+    "speedupNote": "Runtime dropped sharply after adding the index, and the units-sold total matches the original."
+  },
+  {
+    "id": "b-12",
+    "query": "revenue",
+    "kind": "false_scan",
+    "falseTable": "orders",
+    "diagnosis": "Because the date range couldn't use an index, SQLite ended up going through the orders table in its entirety and discarding rows that were unpaid or too old.",
+    "speedupNote": "Filtering happens inside the index now. The revenue figure is the same as before."
+  },
+  {
+    "id": "b-13",
+    "query": "product",
+    "kind": "correct",
+    "falseTable": null,
+    "diagnosis": "order_items was never scanned in full; it was reached through `idx_order_items_order_id`. The table that did get a full scan was orders, at 420,000 rows.",
+    "speedupNote": "Orders is now visited only for lines that match the product."
+  },
+  {
+    "id": "b-14",
+    "query": "product",
+    "kind": "other_error",
+    "falseTable": null,
+    "diagnosis": "For each paid order, line items were located through the primary key of `order_items`, as no index on `order_id` existed.",
+    "speedupNote": "Switching to an index led by product_id means far fewer lookups overall."
+  },
+  {
+    "id": "b-15",
+    "query": "revenue",
+    "kind": "false_scan",
+    "falseTable": "orders",
+    "diagnosis": "None of the existing indexes matched the filters on status and created_at, so the date window did nothing to reduce the work up front.",
+    "speedupNote": "The full scan of orders has been replaced by a range search on `(status, created_at, customer_id)`."
+  },
+  {
+    "id": "b-16",
+    "query": "product",
+    "kind": "other_error",
+    "falseTable": null,
+    "diagnosis": "This query walks the full orders table, which holds only about 4,000 rows, and then does an index lookup into order_items for each paid order.",
+    "speedupNote": "Leading with the product avoids those repeated lookups."
+  },
+  {
+    "id": "b-17",
+    "query": "product",
+    "kind": "false_scan",
+    "falseTable": "order_items",
+    "diagnosis": "SQLite resolved the SKU quickly, then appears to have gone through every row in order_items looking for that product id, which is probably where most of the time went.",
+    "speedupNote": "Expect a large improvement for typical products and a smaller one for best sellers, because they have more lines to fetch."
+  },
+  {
+    "id": "b-18",
+    "query": "product",
+    "kind": "correct",
+    "falseTable": null,
+    "diagnosis": "Nothing indexes `orders.status`, so SQLite read all 420,000 orders and, for each paid one, probed order_items by order_id to see whether the product was in it.",
+    "speedupNote": "Starting from the product instead means only orders that contain it are looked up."
+  },
+  {
+    "id": "b-19",
+    "query": "product",
+    "kind": "correct",
+    "falseTable": null,
+    "diagnosis": "You might expect a full table scan on order_items because product_id has no index. The plan avoids that by using the order_id index, but the price is reading every order.",
+    "speedupNote": "With the composite index, neither orders nor order_items has to be scanned."
+  },
+  {
+    "id": "b-20",
+    "query": "product",
+    "kind": "correct",
+    "falseTable": null,
+    "diagnosis": "`SCAN o` is the problem: the full orders table was the second step of the join, even though only one product was wanted.",
+    "speedupNote": "The new index makes orders the last stop, reached by primary key."
+  },
+  {
+    "id": "b-21",
+    "query": "revenue",
+    "kind": "correct",
+    "falseTable": null,
+    "diagnosis": "It's tempting to blame a full scan of orders or order_items, but both were reached by index. The index on orders just wasn't the right one for a date-bounded report.",
+    "speedupNote": "Same tables, same result, a better entry point."
+  },
+  {
+    "id": "b-22",
+    "query": "revenue",
+    "kind": "false_scan",
+    "falseTable": "orders",
+    "diagnosis": "Three months of sales should be a small slice of the data, but the engine was inspecting each and every order ever placed to find it.",
+    "speedupNote": "It went from the slowest report in the set to one that feels instant."
+  },
+  {
+    "id": "b-23",
+    "query": "revenue",
+    "kind": "other_error",
+    "falseTable": null,
+    "diagnosis": "SQLite reached orders through an existing index on `created_at`, then had to check the paid status on each row in the range.",
+    "speedupNote": "Putting status ahead of the date in a composite index removes that extra filtering."
+  },
+  {
+    "id": "b-24",
+    "query": "revenue",
+    "kind": "correct",
+    "falseTable": null,
+    "diagnosis": "`SCAN c` looks alarming, but it covers the smallest of the three tables. Orders came in through an index that ignores the date, so many rows were read and dropped.",
+    "speedupNote": "order_items is read through its order_id index both before and after the change; there are just fewer pointless order rows ahead of it."
+  },
+  {
+    "id": "b-25",
+    "query": "revenue",
+    "kind": "other_error",
+    "falseTable": null,
+    "diagnosis": "Orders were fetched customer by customer, including many that fell outside the three-month window.",
+    "speedupNote": "Before the change, EU customers were found through an index on `customers.region`. The new plan starts from the date range and checks region later."
+  },
+  {
+    "id": "b-26",
+    "query": "revenue",
+    "kind": "correct",
+    "falseTable": null,
+    "diagnosis": "A scan of customers feeds an index search on orders, which in turn feeds another on order_items. Nothing in that chain narrows by date until the order row has been read.",
+    "speedupNote": "The customers scan is removed too, as each customer is now fetched by primary key."
+  },
+  {
+    "id": "b-27",
+    "query": "product",
+    "kind": "false_scan",
+    "falseTable": "order_items",
+    "diagnosis": "order_items has no index on product_id, so SQLite had to walk all 1,048,741 line items to find the ones for this SKU. Only after that could it check whether each parent order was paid.",
+    "speedupNote": "With `order_items(product_id, order_id)` in place, the engine jumps to the lines for that product and looks up their orders by primary key."
+  },
+  {
+    "id": "b-28",
+    "query": "product",
+    "kind": "correct",
+    "falseTable": null,
+    "diagnosis": "Every order in the database was being read just to count units for a single SKU.",
+    "speedupNote": "That's a big reduction in rows visited, and the answer is identical."
+  },
+  {
+    "id": "b-29",
+    "query": "product",
+    "kind": "false_scan",
+    "falseTable": "products",
+    "diagnosis": "`p.sku` was being matched without a usable index, so the whole products table got scanned before the join even started. On top of that, every row of orders was visited.",
+    "speedupNote": "The new index lets the join go from product to line items to orders, which is the natural direction for this question."
+  },
+  {
+    "id": "b-30",
+    "query": "revenue",
+    "kind": "other_error",
+    "falseTable": null,
+    "diagnosis": "The original plan contained no table scans at all; all three tables, customers included, were accessed by index. It was slow purely because of the number of lookups.",
+    "speedupNote": "The new index brings that number down considerably."
+  },
+  {
+    "id": "b-31",
+    "query": "product",
+    "kind": "other_error",
+    "falseTable": null,
+    "diagnosis": "The old plan began at order_items through its product_id index and then fetched each order by primary key. Those scattered lookups into orders were the slow part.",
+    "speedupNote": "A covering version of the index cuts down on random page reads."
+  },
+  {
+    "id": "b-32",
+    "query": "product",
+    "kind": "false_scan",
+    "falseTable": "order_items",
+    "diagnosis": "The root cause is a full table scan on `i`. `product_id` isn't covered by any index, which leaves the planner no shortcut to the matching rows.",
+    "speedupNote": "The gain should hold as data grows, since the work now tracks how many lines one product has sold."
+  },
+  {
+    "id": "b-33",
+    "query": "product",
+    "kind": "false_scan",
+    "falseTable": "products",
+    "diagnosis": "EXPLAIN QUERY PLAN showed a table scan of products followed by a table scan of orders, meaning neither one was narrowed by an index.",
+    "speedupNote": "All three tables are now accessed with SEARCH steps."
+  },
+  {
+    "id": "b-34",
+    "query": "revenue",
+    "kind": "false_scan",
+    "falseTable": "order_items",
+    "diagnosis": "It seems the line items were pulled in without help from an index, meaning a complete read of the order_items table just to total up one quarter's revenue.",
+    "speedupNote": "The improvement should be most visible for short date ranges."
+  },
+  {
+    "id": "b-35",
+    "query": "product",
+    "kind": "false_scan",
+    "falseTable": "products",
+    "diagnosis": "Orders drove the join, and since `status` isn't indexed, all 420,000 of them were read.",
+    "speedupNote": "We got rid of two whole-table scans, one on products and one on orders, so what remains is a short chain of index lookups."
+  },
+  {
+    "id": "b-36",
+    "query": "product",
+    "kind": "correct",
+    "falseTable": null,
+    "diagnosis": "products isn't the issue, since the sku filter is answered straight from a covering index. The scan sits one step later, on orders.",
+    "speedupNote": "No change was needed for the products lookup; the improvement is all in how the other two tables are joined."
+  },
+  {
+    "id": "b-37",
+    "query": "revenue",
+    "kind": "false_scan",
+    "falseTable": "order_items",
+    "diagnosis": "A full table scan of `order_items` dominated the original plan. The customer and order filters did nothing to limit it.",
+    "speedupNote": "Put simply, less data is read for the same answer."
+  },
+  {
+    "id": "b-38",
+    "query": "revenue",
+    "kind": "false_scan",
+    "falseTable": "order_items",
+    "diagnosis": "For every EU customer, SQLite fetched orders by customer_id and only then checked the status and date on each.",
+    "speedupNote": "order_items is no longer read from top to bottom, which accounts for a good part of the gain."
+  },
+  {
+    "id": "b-39",
+    "query": "revenue",
+    "kind": "other_error",
+    "falseTable": null,
+    "diagnosis": "The orders lookup was served by a covering index that already held customer_id, status and created_at, so the table rows were never needed. The volume of index entries was the issue.",
+    "speedupNote": "Reordering the index columns lets the date range narrow the search."
+  },
+  {
+    "id": "b-40",
+    "query": "product",
+    "kind": "correct",
+    "falseTable": null,
+    "diagnosis": "Likely culprit: no index beginning with product_id on order_items. Lacking one, SQLite made a complete pass over orders and fetched lines order by order through `idx_order_items_order_id`.",
+    "speedupNote": "I'd expect the benefit to grow as more orders come in."
+  },
+  {
+    "id": "b-41",
+    "query": "revenue",
+    "kind": "other_error",
+    "falseTable": null,
+    "diagnosis": "customers is scanned in full, and with more than a million rows it is the largest table in the join. That alone explains most of the delay.",
+    "speedupNote": "Beginning with orders sidesteps the problem."
+  },
+  {
+    "id": "b-42",
+    "query": "revenue",
+    "kind": "correct",
+    "falseTable": null,
+    "diagnosis": "The index chosen for orders was on `customer_id`, which says nothing about whether an order was paid or when it was created.",
+    "speedupNote": "Adding `orders(status, created_at, customer_id)` gives the planner a much more selective starting point."
+  },
+  {
+    "id": "b-43",
+    "query": "revenue",
+    "kind": "correct",
+    "falseTable": null,
+    "diagnosis": "SQLite started with customers and, since `region` isn't indexed, read all 4,000 rows. For each EU customer it then pulled their orders via `idx_orders_customer_id` and threw away anything unpaid or outside the window.",
+    "speedupNote": "Going in by status and date means those unwanted orders are never fetched."
+  },
+  {
+    "id": "b-44",
+    "query": "revenue",
+    "kind": "correct",
+    "falseTable": null,
+    "diagnosis": "The only table scan in this plan is on customers, and at 4,000 rows it's cheap. The real cost lies in the many order lookups that follow.",
+    "speedupNote": "Those lookups collapse into one range search over paid orders in the period."
+  },
+  {
+    "id": "b-45",
+    "query": "product",
+    "kind": "false_scan",
+    "falseTable": "order_items",
+    "diagnosis": "Finding one product's sales meant reading the entire order_items table from first row to last.",
+    "speedupNote": "Far fewer pages are touched per call, so the query should also behave better under load."
+  },
+  {
+    "id": "b-46",
+    "query": "product",
+    "kind": "other_error",
+    "falseTable": null,
+    "diagnosis": "SQLite probed order_items once per paid order, looking for a product that most of those orders probably didn't contain.",
+    "speedupNote": "The original plan already used an index on `orders.status` to find the paid orders, but that index wasn't selective enough to help. The new one is."
+  },
+  {
+    "id": "b-47",
+    "query": "product",
+    "kind": "other_error",
+    "falseTable": null,
+    "diagnosis": "The SKU filter was applied last. SQLite joined orders to order_items first and touched products only at the very end of the plan.",
+    "speedupNote": "Now the product is resolved up front, so irrelevant sales never enter the join."
+  },
+  {
+    "id": "b-48",
+    "query": "product",
+    "kind": "correct",
+    "falseTable": null,
+    "diagnosis": "The planner had no cheap way to get from a product to its line items because `order_items.product_id` was unindexed. It went through every order instead.",
+    "speedupNote": "Cost now depends on how often the product was sold and not on how many orders the store has."
+  },
+  {
+    "id": "b-49",
+    "query": "product",
+    "kind": "correct",
+    "falseTable": null,
+    "diagnosis": "Without an index on status, orders had to be scanned, and order_items was then searched by order_id for each paid order.",
+    "speedupNote": "The scan of orders is gone, and order_items is now searched by product_id rather than order_id."
+  },
+  {
+    "id": "b-50",
+    "query": "product",
+    "kind": "false_scan",
+    "falseTable": "order_items",
+    "diagnosis": "Two big tables were being read end to end here: orders, because nothing indexes `status`, and order_items, because nothing indexes `product_id`.",
+    "speedupNote": "One composite index was enough to turn the join around. Results are unchanged."
+  },
+  {
+    "id": "b-51",
+    "query": "revenue",
+    "kind": "false_scan",
+    "falseTable": "orders",
+    "diagnosis": "The query filters on region, status and date, and not one of those columns was indexed.",
+    "speedupNote": "Where the original version read all 420,000 orders, this one reads just the paid orders in the window."
+  },
+  {
+    "id": "b-52",
+    "query": "product",
+    "kind": "false_scan",
+    "falseTable": "order_items",
+    "diagnosis": "There was no index that could take SQLite from a product to its sales, so the planner chose a poor join order.",
+    "speedupNote": "The big win is that order_items no longer gets a full scan; it is now a narrow lookup on the new index."
+  },
+  {
+    "id": "b-53",
+    "query": "revenue",
+    "kind": "correct",
+    "falseTable": null,
+    "diagnosis": "orders was not scanned: SQLite used `idx_orders_customer_id` to fetch each EU customer's orders. The waste came from checking status and date only after fetching them.",
+    "speedupNote": "The new index applies those checks before any order row is read."
+  },
+  {
+    "id": "b-54",
+    "query": "product",
+    "kind": "false_scan",
+    "falseTable": "products",
+    "diagnosis": "SQLite looped over the full orders table and checked the line items of each paid order for the product.",
+    "speedupNote": "Most of the improvement comes from replacing the full read of `products` with an index seek on `sku`."
+  },
+  {
+    "id": "b-55",
+    "query": "revenue",
+    "kind": "false_scan",
+    "falseTable": "order_items",
+    "diagnosis": "The heaviest step was order_items: it was read in full, all 1,048,741 rows, and matched to the selected orders afterward.",
+    "speedupNote": "Narrowing orders early means the rest of the join has much less to do."
+  },
+  {
+    "id": "b-56",
+    "query": "revenue",
+    "kind": "correct",
+    "falseTable": null,
+    "diagnosis": "The three-month window was never used to limit which orders were looked up. An EU customer's older orders were fetched too, only to be rejected.",
+    "speedupNote": "Older orders no longer cost anything, so this should stay fast as history builds up."
+  },
+  {
+    "id": "b-57",
+    "query": "product",
+    "kind": "other_error",
+    "falseTable": null,
+    "diagnosis": "The bottleneck was a temp B-tree: SQLite was sorting the joined rows on disk before it could add up the quantities.",
+    "speedupNote": "Without the sort step, the total is accumulated as rows arrive."
+  },
+  {
+    "id": "b-58",
+    "query": "revenue",
+    "kind": "correct",
+    "falseTable": null,
+    "diagnosis": "Join order was the trouble: customers, then orders, then order_items. The most useful filter, the date range, had no index behind it and couldn't come first.",
+    "speedupNote": "The date range now leads, and the other tables are joined to a much smaller set."
+  },
+  {
+    "id": "b-59",
+    "query": "revenue",
+    "kind": "false_scan",
+    "falseTable": "orders",
+    "diagnosis": "The plan opened with a sequential scan of orders and brought in customers afterward to check the region.",
+    "speedupNote": "Only the relevant quarter is read now, so adding more years of history shouldn't slow this report much."
+  },
+  {
+    "id": "b-60",
+    "query": "revenue",
+    "kind": "false_scan",
+    "falseTable": "order_items",
+    "diagnosis": "`idx_orders_customer_id` was the only index the planner could use on orders for this join, and it can't narrow by date.",
+    "speedupNote": "Better still, the million-row pass over the whole order_items table disappears: lines are now fetched by order_id for qualifying orders only."
+  }
+]
