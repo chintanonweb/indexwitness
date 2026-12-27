@@ -135,3 +135,7 @@ With every result sent, the same tab [has a tool result after every step](docs/s
 - The first two versions of the check raised false alarms on v2 answers. Claim fields were recomputed with the final version, so three older v2 traces in Sentry still carry them.
 - Token counts and costs come from the CLI's usage report. Sentry's cost estimate is lower: the CLI figure was about 1.5x higher in the later runs compared, and about 2.3x higher in the first few.
 - One early v1 run exists in Sentry but was made before runs were saved to disk, so it is not in the tables.
+
+## License
+
+[MIT](LICENSE)
