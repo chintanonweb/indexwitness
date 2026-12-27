@@ -27,10 +27,26 @@ describe("claimedScans", () => {
     ["it performed a full table SCAN on customers (c) and only had an index on orders(customer_id)", ["customers"]],
     ["orders had no index covering status, forcing a full scan of customers (SCAN c)", ["customers"]],
     ["a full scan of the entire order_items table", ["order_items"]],
-    ["Before: SCAN c + SEARCH o USING INDEX idx_orders_customer_id", []],
+    ["Before: SCAN c + SEARCH o USING INDEX idx_orders_customer_id", ["customers"]],
+    ["the database read every row of orders", ["orders"]],
+    ["`order_items` was being scanned sequentially", ["order_items"]],
+    ["all 1,048,741 line items were read on each run", ["order_items"]],
+    ["a full table scan of orders (and customers) for every query", ["orders", "customers"]],
+    ["forcing SQLite to scan all orders for each customer and filter by date", []],
+    ["Was there a full table scan on orders? No.", []],
+    ["No scan of orders was needed", []],
+    ["order_items was never scanned", []],
+    ["it uses an index rather than a full scan of order_items", []],
+    ["an index range scan on orders", []],
     ["SQLite searched all of each customer's orders and re-checked the status", []],
     ["the index seeks order_items rows directly, eliminating the full scan", []],
   ])("%s", (text, expected) => expect(claimedScans(text, ALIASES)).toEqual(expected));
+});
+
+it("reads 'instead of scanning x' in a speedup note as a claim about the old plan", () => {
+  const note = "The index is used instead of a full scan of orders.";
+  expect(claimedScans(note, ALIASES)).toEqual([]);
+  expect(claimedScans(note, ALIASES, true)).toEqual(["orders"]);
 });
 
 describe("plannedScans", () => {
