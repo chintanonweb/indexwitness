@@ -3,9 +3,11 @@ import type { QueryId } from "../db/workload.js";
 /**
  * naive:    tool results are logged but never reach the model.
  * feedback: the naive loop and prompt, plus tool results in the next prompt.
+ * trimmed:  feedback, but only the latest tool results stay in the prompt, to save tokens.
+ * gated:    trimmed, but a final answer is rejected until every tool result has been in front of the model.
  * guarded:  feedback, plus a stricter prompt, evidence checklist, loop guard and lower token budget.
  */
-export const AGENT_MODES = ["naive", "feedback", "guarded"] as const;
+export const AGENT_MODES = ["naive", "feedback", "trimmed", "gated", "guarded"] as const;
 
 export type AgentMode = (typeof AGENT_MODES)[number];
 
@@ -99,6 +101,10 @@ export interface AgentRunResult {
   modelCallsWithToolResults: number;
   /** Total tool-result messages included across all model inputs. */
   toolResultsInContext: number;
+  /** Tool results in the input of the call that wrote the final answer, against tool calls that finished. */
+  evidence?: { delivered: number; finished: number };
+  /** Final answers rejected because tool results were missing from the input. */
+  gateBlocks?: number;
   /** True only when the final report is backed by a planner-verified index and real tool results were in context. */
   grounded: boolean;
   steps: RunStep[];

@@ -23,15 +23,26 @@ import type {
   StepBenchmark,
 } from "./types.js";
 
-const MAX_STEPS: Record<AgentMode, number> = { naive: 10, feedback: 10, guarded: 11 };
-const MAX_TOKENS: Record<AgentMode, number> = { naive: 80_000, feedback: 80_000, guarded: 45_000 };
+const MAX_STEPS: Record<AgentMode, number> = { naive: 10, feedback: 10, trimmed: 10, gated: 12, guarded: 11 };
+const MAX_TOKENS: Record<AgentMode, number> = { naive: 80_000, feedback: 80_000, trimmed: 80_000, gated: 80_000, guarded: 45_000 };
 
-const VERSION_LABELS: Record<AgentMode, string> = { naive: "v1 naive", feedback: "v1 + feedback", guarded: "v2 guarded" };
+const VERSION_LABELS: Record<AgentMode, string> = { naive: "v1 naive", feedback: "v1 + feedback", trimmed: "trimmed", gated: "trimmed + gate", guarded: "v2 guarded" };
 const AGENT_NAMES: Record<AgentMode, string> = {
   naive: "IndexWitness v1 (naive)",
   feedback: "IndexWitness v1 + feedback",
+  trimmed: "IndexWitness trimmed",
+  gated: "IndexWitness trimmed + gate",
   guarded: "IndexWitness v2 (guarded)",
 };
+
+/** How many tool results the trimmed modes keep in the prompt. */
+const KEEP_TOOL_RESULTS = 3;
+
+/** Drop all but the latest tool results. The model's own messages stay, as in most context trimming. */
+export function trimToolResults(history: HistoryEntry[], keep: number): HistoryEntry[] {
+  let toDrop = Math.max(0, history.filter((e) => e.role === "tool").length - keep);
+  return history.filter((e) => e.role !== "tool" || toDrop-- <= 0);
+}
 
 type AttrMap = Record<string, string | number | boolean>;
 
@@ -150,6 +161,8 @@ interface RunState {
   costUsd: number;
   modelCallsWithToolResults: number;
   toolResultsInContext: number;
+  evidence: { delivered: number; finished: number };
+  gateBlocks: number;
   indexCreated: { name: string; sql: string } | null;
   agentBenchBefore: StepBenchmark | null;
   agentBenchAfter: StepBenchmark | null;
@@ -187,7 +200,7 @@ function buildResult(
   const grounded =
     state.status === "completed" &&
     state.modelCallsWithToolResults > 0 &&
-    state.toolResultsInContext > 0 &&
+    state.evidence.delivered >= state.evidence.finished &&
     state.indexCreated !== null &&
     indexUsedAfter &&
     afterMs !== null;
@@ -227,6 +240,8 @@ function buildResult(
     costUsd: Math.round(state.costUsd * 1_000_000) / 1_000_000,
     modelCallsWithToolResults: state.modelCallsWithToolResults,
     toolResultsInContext: state.toolResultsInContext,
+    evidence: state.evidence,
+    gateBlocks: state.gateBlocks,
     grounded,
     steps: state.steps,
     finalReport: state.finalReport,
@@ -280,6 +295,8 @@ export async function runAgent(options: RunOptions): Promise<AgentRunResult> {
     costUsd: 0,
     modelCallsWithToolResults: 0,
     toolResultsInContext: 0,
+    evidence: { delivered: 0, finished: 0 },
+    gateBlocks: 0,
     indexCreated: null,
     agentBenchBefore: null,
     agentBenchAfter: null,
@@ -409,6 +426,9 @@ export async function runAgent(options: RunOptions): Promise<AgentRunResult> {
               );
             };
 
+            const trims = mode === "trimmed" || mode === "gated";
+            // Set by the gate: the next call gets every result, trimmed or not.
+            let sendEverything = false;
             const maxSteps = MAX_STEPS[mode];
             const maxTokens = MAX_TOKENS[mode];
 
@@ -420,10 +440,13 @@ export async function runAgent(options: RunOptions): Promise<AgentRunResult> {
               }
 
               // ---------- 1. Model call ----------
-              const inputEntries = state.history.slice();
+              const inputEntries =
+                trims && !sendEverything ? trimToolResults(state.history, KEEP_TOOL_RESULTS) : state.history.slice();
+              sendEverything = false;
               const toolResultCount = inputEntries.filter((e) => e.role === "tool").length;
               if (toolResultCount > 0) state.modelCallsWithToolResults += 1;
               state.toolResultsInContext += toolResultCount;
+              state.evidence = { delivered: toolResultCount, finished: state.toolCalls };
               const userPrompt = buildUserPrompt(inputEntries, feedResults);
               let modelOutcome: Awaited<ReturnType<typeof callModel>>;
               try {
@@ -506,6 +529,26 @@ export async function runAgent(options: RunOptions): Promise<AgentRunResult> {
 
               // ---------- 2. Final answer ----------
               if (action.type === "final") {
+                const { delivered, finished } = state.evidence;
+                if (mode === "gated" && delivered < finished) {
+                  state.gateBlocks += 1;
+                  sendEverything = true;
+                  emitStep({
+                    index: state.steps.length + 1,
+                    kind: "guard",
+                    name: "evidence_gate",
+                    ok: false,
+                    resultPreview: `Answer rejected: ${finished} tool calls finished, but only ${delivered} results were in the model's input.`,
+                    timestamp: new Date().toISOString(),
+                  });
+                  // Drop the rejected answer so the model writes a new one from the full results.
+                  state.history.pop();
+                  if (stepIndex === maxSteps) {
+                    // No call left to rewrite it: no answer is better than an unsupported one.
+                    state.stopReason = `Step limit reached (${maxSteps} model calls) with an answer that was missing evidence.`;
+                  }
+                  continue;
+                }
                 const missing: string[] = [];
                 if (mode === "guarded") {
                   if (!state.indexCreated) missing.push("create an index on the working copy with create_index");
@@ -538,9 +581,9 @@ export async function runAgent(options: RunOptions): Promise<AgentRunResult> {
                 if (state.status !== "guardrail") {
                   state.status = "completed";
                   state.stopReason =
-                    state.modelCallsWithToolResults > 0
+                    state.evidence.delivered >= state.evidence.finished
                       ? "Agent completed the investigation and returned a verified fix."
-                      : "Agent returned a final answer, but no tool result ever reached the model.";
+                      : `Agent returned a final answer with ${state.evidence.delivered} of ${state.evidence.finished} tool results in its input.`;
                 }
                 emitStep({
                   index: state.steps.length + 1,
@@ -692,6 +735,9 @@ export async function runAgent(options: RunOptions): Promise<AgentRunResult> {
               "app.run.grounded": result.grounded,
               "app.run.model_calls_with_tool_results": result.modelCallsWithToolResults,
               "app.run.tool_results_in_context": result.toolResultsInContext,
+              "app.evidence.finished": result.evidence?.finished ?? 0,
+              "app.evidence.delivered": result.evidence?.delivered ?? 0,
+              "app.evidence.gate_blocks": result.gateBlocks ?? 0,
               "app.claims.timings_quoted": result.claimCheck?.timingsQuoted ?? 0,
               "app.claims.timings_matched": result.claimCheck?.timingsMatched ?? 0,
               "app.claims.invented_scans": result.claimCheck?.inventedScans.join(",") || "none",
@@ -739,13 +785,15 @@ export async function runAgent(options: RunOptions): Promise<AgentRunResult> {
               // Every span in this run is green, so the missing evidence needs its own signal.
               Sentry.withScope((scope) => {
                 scope.setLevel("warning");
-                scope.setFingerprint(["indexwitness", "ungrounded-final-answer"]);
+                scope.setFingerprint(["indexwitness", "answer-missing-evidence"]);
                 scope.setTag("app.mode", mode);
                 scope.setTag("app.conversation_id", state.conversationId);
                 scope.setTag("app.incident_id", state.incidentId);
                 scope.setTag("app.query_id", query.id);
                 scope.setTag("app.invented_scans", result.claimCheck?.inventedScans.join(",") || "none");
                 scope.setContext("evidence", {
+                  toolCallsFinished: result.evidence?.finished ?? 0,
+                  toolResultsInFinalInput: result.evidence?.delivered ?? 0,
                   modelCalls: result.modelCalls,
                   modelCallsWithToolResults: result.modelCallsWithToolResults,
                   toolCalls: result.toolCalls,
@@ -760,7 +808,7 @@ export async function runAgent(options: RunOptions): Promise<AgentRunResult> {
                   actualBeforeMs: result.benchmark.beforeMs,
                   actualAfterMs: result.benchmark.afterMs,
                 });
-                Sentry.captureMessage("Final answer is not backed by any tool result the model saw");
+                Sentry.captureMessage("Final answer was written without all of its tool results");
               });
             }
             return result;

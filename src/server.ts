@@ -261,12 +261,12 @@ async function handleStartRun(req: IncomingMessage, res: ServerResponse): Promis
     try {
       parsed = JSON.parse(raw) as unknown;
     } catch {
-      throw new HttpError(400, 'Request body must be valid JSON: { "mode": "naive" | "feedback" | "guarded" }.');
+      throw new HttpError(400, 'Request body must be valid JSON: { "mode": "naive" | "feedback" | "trimmed" | "gated" | "guarded" }.');
     }
   }
   const mode = parsed && typeof parsed === "object" ? (parsed as { mode?: unknown }).mode : undefined;
   if (!isAgentMode(mode)) {
-    throw new HttpError(400, 'mode must be "naive", "feedback" or "guarded".');
+    throw new HttpError(400, 'mode must be "naive", "feedback", "trimmed", "gated" or "guarded".');
   }
 
   if (registry.isRunning()) {

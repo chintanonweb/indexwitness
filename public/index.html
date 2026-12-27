@@ -47,26 +47,18 @@
     </div>
     <p id="announcer" class="sr-only" role="status"></p>
 
-    <section class="modes" aria-label="Agent versions">
-      <article class="mode">
-        <h2><span class="tag">v1</span> Naive loop</h2>
-        <button type="button" class="btn" id="run-naive" disabled>Run v1</button>
-        <p>Tool results are logged but never sent to the model.</p>
-        <div class="mode__last" id="last-naive"></div>
-      </article>
-      <article class="mode">
-        <h2><span class="tag">v1+</span> Naive loop + results</h2>
-        <button type="button" class="btn" id="run-feedback" disabled>Run v1+</button>
-        <p>Same prompt as v1. Tool results go into the next prompt.</p>
-        <div class="mode__last" id="last-feedback"></div>
-      </article>
-      <article class="mode">
-        <h2><span class="tag">v2</span> Guarded loop</h2>
-        <button type="button" class="btn btn--primary" id="run-guarded" disabled>Run v2</button>
-        <p>Tool results, a stricter prompt, a checklist and a loop guard.</p>
-        <div class="mode__last" id="last-guarded"></div>
-      </article>
-    </section>
+    <table class="modes" role="table" aria-label="Agent versions compared">
+      <thead role="rowgroup">
+        <tr role="row">
+          <th role="columnheader" scope="col">Version</th>
+          <th role="columnheader" scope="col">What changes</th>
+          <th role="columnheader" scope="col">Invented a scan</th>
+          <th role="columnheader" scope="col">Saw all its evidence</th>
+          <th role="columnheader" scope="col"><span class="sr-only">Run</span></th>
+        </tr>
+      </thead>
+      <tbody id="modes" role="rowgroup"></tbody>
+    </table>
 
     <div class="workspace">
       <section class="runs" aria-labelledby="runs-title">

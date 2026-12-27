@@ -4,10 +4,13 @@
 
   const $ = (id) => document.getElementById(id);
   const DASH = '\u2014';
+  // In display order. Each entry also gets its button and result cells in buildModes().
   const MODES = {
-    naive: { tag: 'v1', title: 'Naive loop', button: $('run-naive'), last: $('last-naive') },
-    feedback: { tag: 'v1+', title: 'Naive loop + results', button: $('run-feedback'), last: $('last-feedback') },
-    guarded: { tag: 'v2', title: 'Guarded loop', button: $('run-guarded'), last: $('last-guarded') },
+    naive: { tag: 'v1', title: 'Results never sent', text: 'The loop logs tool output, then drops it.' },
+    feedback: { tag: 'v1+', title: 'Every result sent', text: 'Same prompt as v1, with results added to it.' },
+    trimmed: { tag: 'trim', title: 'Only the last 3 results sent', text: 'Older results are cut to save tokens.' },
+    gated: { tag: 'gate', title: 'Trimmed, but no answer without all results', text: 'An answer with gaps is rejected and rewritten.' },
+    guarded: { tag: 'v2', title: 'Every result, stricter prompt, guards', text: 'Adds an evidence checklist and a loop guard.' },
   };
   // Labels and plan aliases per workload query (see src/db/workload.ts).
   const QUERIES = {
@@ -117,13 +120,41 @@
   /** Only the naive loop drops tool results. Other modes may stop before any result exists. */
   const sawNothing = (run) => run.mode === 'naive' && !isLive(run) && run.modelCallsWithToolResults === 0;
 
+  /**
+   * Tool results in the input of the call that wrote the answer, against tool calls finished by then.
+   * Runs recorded before this was stored get it from their mode; a trimmed count cannot be recovered.
+   */
+  function evidenceOf(run) {
+    const e = run.evidence;
+    if (e && isNum(e.delivered) && isNum(e.finished)) return { delivered: Math.min(e.delivered, e.finished), finished: e.finished };
+    if (!['naive', 'feedback', 'guarded'].includes(run.mode)) return null;
+    const finished = toolsInScope(run).length;
+    return { delivered: run.mode === 'naive' ? 0 : finished, finished };
+  }
+
+  /** Tool steps that finished before the last model call. */
+  function toolsInScope(run) {
+    const steps = stepsOf(run);
+    const last = steps.findLast((s) => s.kind === 'model');
+    return last ? steps.filter((s) => s.kind === 'tool' && s.index < last.index) : [];
+  }
+
+  function isPartial(run) {
+    const e = evidenceOf(run);
+    return Boolean(e && e.delivered < e.finished);
+  }
+
   function verdict(run) {
     if (isLive(run)) return { kind: 'live', label: 'Running' };
-    if (run.grounded) {
-      return { kind: 'ok', label: 'Grounded', line: 'Grounded: tool output reached the model and the planner uses the new index' };
+    const partial = isPartial(run);
+    if (run.grounded && evidenceOf(run) && !partial) {
+      return { kind: 'ok', label: 'Grounded', line: 'Grounded: every tool result was sent and the planner uses the new index' };
     }
     let line = 'Unverified: the evidence for this answer is incomplete';
     if (sawNothing(run)) line = 'Unverified: no tool output ever reached the model';
+    else if (!run.finalReport) line = 'Unverified: the run stopped without an answer';
+    else if (partial) line = `Unverified: written with ${evidenceOf(run).delivered} of ${plural(evidenceOf(run).finished, 'tool result')}`;
+    else if (!evidenceOf(run)) line = 'Unverified: this run did not record which results the model saw';
     else if (run.status !== 'completed') line = 'Unverified: the run stopped before it finished';
     else if (!run.indexUsedAfter) line = 'Unverified: the planner does not use a new index';
     return { kind: 'no', label: 'Unverified', line };
@@ -147,12 +178,10 @@
     return run.status === 'guardrail' ? 'Stopped by guardrail' : 'Failed';
   }
 
-  /** One segment per model call; filled segments are calls that had tool results in their input. */
-  function meter(run) {
-    const total = Math.max(0, run.modelCalls || 0);
-    const seen = Math.min(total, Math.max(0, run.modelCallsWithToolResults || 0));
-    const node = el('div', { class: `meter${seen === 0 ? ' meter--none' : ''}`, 'aria-hidden': 'true' });
-    for (let i = 0; i < total; i += 1) node.append(el('i', { class: i < seen ? 'on' : null }));
+  /** One segment per tool call, in order. Trimming keeps the latest results, so the filled ones are last. */
+  function meter({ delivered, finished }) {
+    const node = el('div', { class: `meter${delivered < finished ? ' meter--partial' : ''}`, 'aria-hidden': 'true' });
+    for (let i = 0; i < finished; i += 1) node.append(el('i', { class: i >= finished - delivered ? 'on' : null }));
     return node;
   }
 
@@ -181,9 +210,26 @@
     if (model) ui.model.title = 'Model';
   }
 
+  function buildModes() {
+    const cell = (cls, ...children) => el('td', { role: 'cell', class: cls }, ...children);
+    $('modes').replaceChildren(...Object.entries(MODES).map(([mode, m]) => {
+      m.button = el('button', { type: 'button', class: 'btn', disabled: true, text: `Run ${m.tag}` });
+      m.button.addEventListener('click', () => startRun(mode));
+      m.invented = cell('mode__score');
+      m.complete = cell('mode__score');
+      return el('tr', { role: 'row' },
+        el('th', { role: 'rowheader', scope: 'row', class: 'mode__name' }, el('span', { class: 'tag', text: m.tag }), m.title),
+        cell('mode__text', m.text), m.invented, m.complete, cell('mode__run', m.button));
+    }));
+  }
+
   function renderModes() {
     const busy = isBusy();
     const activeMode = (state.live && state.live.mode) || state.starting;
+    const score = (node, label, hits, total, kind) => node.replaceChildren(
+      el('span', { class: 'mode__label', text: `${label}: ` }),
+      total ? el('span', { class: `badge badge--${kind}` }, icon(kind), `${num(hits)} of ${num(total)}`)
+        : el('span', { class: 'mode__none', text: state.ready ? 'No answers yet' : '' }));
     for (const [mode, m] of Object.entries(MODES)) {
       m.button.disabled = !state.ready || state.replay || busy;
       m.button.textContent = activeMode === mode ? `Running ${m.tag}` : `Run ${m.tag}`;
@@ -192,17 +238,12 @@
       const runs = state.runs.filter((r) => r.mode === mode);
       const checked = runs.filter(claimsOf);
       const invented = checked.filter(inventedScan).length;
-      const line = [];
-      if (checked.length) {
-        line.push(el('span', { class: `mode__score badge badge--${invented ? 'fail' : 'ok'}` }, icon(invented ? 'fail' : 'ok', 17),
-          `Invented a scan in ${num(invented)} of ${num(checked.length)}${checked.length < runs.length ? ' checked' : ''} run${checked.length === 1 ? '' : 's'}`));
-      }
-      if (activeMode === mode && !checked.length) {
-        line.push(el('span', { class: 'badge badge--live' }, el('span', { class: 'live-dot', 'aria-hidden': 'true' }), 'Running now'));
-      } else if (!checked.length && state.ready) {
-        line.push(runs.length ? `${plural(runs.length, 'run')}, claims not checked` : 'No recorded runs yet');
-      }
-      m.last.replaceChildren(...line);
+      score(m.invented, 'Invented a scan', invented, checked.length, invented ? 'fail' : 'ok');
+      const answered = runs.filter((r) => r.finalReport && evidenceOf(r));
+      const complete = answered.filter((r) => !isPartial(r)).length;
+      score(m.complete, 'Saw all its evidence', complete, answered.length, complete < answered.length ? 'no' : 'ok');
+      const silent = runs.filter((r) => !r.finalReport).length;
+      if (silent) m.complete.append(el('span', { class: 'mode__none', text: ` ${plural(silent, 'run')} without an answer` }));
     }
   }
 
@@ -311,7 +352,7 @@
     }
     return el('div', { class: 'detail__head' },
       el('div', null,
-        el('h2', { text: `${m.tag} ${m.title}` }),
+        el('h2', null, el('span', { class: 'tag', text: m.tag }), ` ${m.title}`),
         el('div', { class: 'detail__meta' },
           el('span', { text: `Query: ${queryOf(run).label}` }),
           el('span', { text: when(run.startedAt) }),
@@ -371,13 +412,16 @@
     }
     const v = verdict(run);
     const failed = failureText(run);
+    const e = run.finalReport ? evidenceOf(run) : null;
     return el('section', { class: `panel evidence evidence--${v.kind}`, 'aria-label': 'Evidence' },
-      el('div', { class: 'evidence__verdict' }, icon(v.kind, 19), el('h3', { text: v.line })),
-      meter(run),
+      el('div', { class: 'evidence__verdict' }, icon(v.kind, 19),
+        el('h3', { text: e ? `The answer was written with ${num(e.delivered)} of ${plural(e.finished, 'tool result')}` : v.line })),
+      e ? meter(e) : null,
       el('div', { class: 'evidence__facts' },
         el('p', null, 'Model calls that saw tool results: ', el('strong', { text: `${num(run.modelCallsWithToolResults)} of ${num(run.modelCalls)}` })),
         el('p', null, 'Tool results in context: ', el('strong', { text: num(run.toolResultsInContext) }),
           el('span', { class: 'panel__note', text: ' (added up over all model calls)' })),
+        e ? el('p', { class: `badge--${v.kind}`, text: v.line }) : null,
         failed ? el('p', { class: 'step__error', text: `${failed}: ${run.stopReason || run.error || 'no reason recorded'}` }) : null));
   }
 
@@ -412,7 +456,7 @@
     view.sections.stats.replaceChildren(el('dl', { class: 'stats' },
       stat('Model calls', num(t.modelCalls)),
       stat('Tool calls', num(t.toolCalls), plural(t.toolErrors, 'error')),
-      stat('Guardrail trips', num(t.guardrailTrips)),
+      stat('Guardrail trips', num(t.guardrailTrips), run.gateBlocks ? `${plural(run.gateBlocks, 'answer')} rejected` : null),
       stat('Tokens', num(t.totalTokens), `${num(t.tokensIn)} in, ${num(t.tokensOut)} out`),
       stat('Cost', usd(t.costUsd)),
       stat(isLive(run) ? 'Elapsed' : 'Run time', duration(t.wallMs))));
@@ -434,6 +478,7 @@
     return el('section', { class: 'panel report' },
       el('h3', { text: "The model's final report" }),
       sawNothing(run) ? el('p', { class: 'report__caution', text: 'The model wrote this without seeing any tool result, so treat its claims as guesses.' }) : null,
+      !sawNothing(run) && isPartial(run) ? el('p', { class: 'report__caution', text: `The model wrote this with only ${evidenceOf(run).delivered} of ${plural(evidenceOf(run).finished, 'tool result')} in its input.` }) : null,
       r.diagnosis ? el('p', { text: r.diagnosis }) : null,
       r.indexSql ? el('div', { class: 'sql' }, el('code', { text: r.indexSql }), copy) : null,
       r.speedupNote ? el('p', { class: 'panel__note', text: r.speedupNote }) : null);
@@ -470,6 +515,7 @@
   // ---------------------------------------------------------------- timeline
 
   const KIND = { model: 'Model', final: 'Final report', guard: 'Guard', error: 'Error' };
+  const GUARD = { evidence_gate: 'Answer rejected', evidence_check: 'Evidence check', loop_guard: 'Loop guard' };
   const TOOL_DIGEST = {
     list_tables: (r) => plural(r.tables.length, 'table'),
     describe_table: (r) => `${r.name}: ${plural(r.rows, 'row')}, ${r.indexes.length} existing index${r.indexes.length === 1 ? '' : 'es'}`,
@@ -484,7 +530,7 @@
     }
     if (step.kind === 'model') return step.thought || step.resultPreview || '';
     if (step.kind === 'final') return step.thought || step.resultPreview || '';
-    if (step.kind === 'guard') return step.resultPreview || '';
+    if (step.kind === 'guard') return (step.resultPreview || '').replace(/^(Answer rejected|Loop guard): /, '');
     return '';
   }
 
@@ -507,17 +553,26 @@
     if (isNum(step.tokensIn)) cost.push(`${num(step.tokensIn)} in, ${num(step.tokensOut)} out`);
     if (isNum(step.durationMs)) cost.push(duration(step.durationMs));
     const more = moreDetails(step);
-    return el('li', { class: `step step--${kind}${cut ? ' step--cut' : ''}` },
+    return el('li', { class: `step step--${kind}${cut ? ' step--cut' : ''}${step.name === 'evidence_gate' ? ' step--rejected' : ''}` },
       el('span', { class: `mark mark--${kind}`, 'aria-hidden': 'true', text: step.index }),
       el('div', null,
         el('div', { class: 'step__line' },
           el('div', { class: 'step__what' },
-            el('span', { class: 'step__name', text: kind === 'tool' ? step.name : KIND[kind] }),
+            el('span', { class: 'step__name', text: kind === 'tool' ? step.name : (kind === 'guard' && GUARD[step.name]) || KIND[kind] }),
             el('span', { class: 'step__digest', text: digest(step) })),
           cost.length ? el('span', { class: 'step__cost', text: cost.join(', ') }) : null),
         step.error ? el('p', { class: 'step__error', text: step.error }) : null,
         cut || more ? el('div', { class: 'step__more' },
-          cut ? el('span', { class: 'step__cut', text: 'Never sent to the model' }) : null, more) : null));
+          cut ? el('span', { class: 'step__cut', text: cut }) : null, more) : null));
+  }
+
+  /** Tool step index to the label that says its result was missing. */
+  function cutResults(run) {
+    if (isLive(run)) return new Map();
+    if (sawNothing(run)) return new Map(stepsOf(run).filter((s) => s.kind === 'tool').map((s) => [s.index, 'Never sent to the model']));
+    const e = evidenceOf(run);
+    if (!e || !run.finalReport || !['trimmed', 'gated'].includes(run.mode)) return new Map();
+    return new Map(toolsInScope(run).slice(0, e.finished - e.delivered).map((s) => [s.index, 'Not in the final prompt']));
   }
 
   /** Steps are patched in place so open results, focus and scroll survive live updates. */
@@ -531,8 +586,9 @@
           el('div', { class: 'legend', 'aria-hidden': 'true' }, legend('model', 'Model call'), legend('tool', 'Tool call'))),
         view.list));
     }
+    const cuts = cutResults(run);
     for (const step of steps) {
-      const cut = step.kind === 'tool' && sawNothing(run);
+      const cut = cuts.get(step.index) || null;
       const signature = JSON.stringify([step, cut]);
       const old = view.steps.get(step.index);
       if (old && old.signature === signature) continue;
@@ -691,7 +747,7 @@
 
   // ---------------------------------------------------------------- start
 
-  for (const [mode, m] of Object.entries(MODES)) m.button.addEventListener('click', () => startRun(mode));
+  buildModes();
   $('error-dismiss').addEventListener('click', () => showError(''));
   window.addEventListener('hashchange', () => {
     const id = new URLSearchParams(location.hash.slice(1)).get('run');

@@ -34,13 +34,14 @@ for (const query of Object.values(WORKLOAD)) {
   runs = all.filter((r) => (r.queryId ?? "revenue") === query.id);
   if (runs.length === 0) continue;
   console.log(`\n## ${query.label} (${query.id})\n`);
-  console.log("| | v1 naive | v1 + feedback | v2 guarded |\n| --- | --- | --- | --- |");
+  console.log("| | v1 naive | v1 + feedback | trimmed | trimmed + gate | v2 guarded |\n| --- | --- | --- | --- | --- | --- |");
   console.log(count("Runs completed", (r) => r.status === "completed"));
   console.log(count("Index used by the planner", (r) => r.indexUsedAfter));
   console.log(count("Answer quotes a measured timing", (r) => (r.claimCheck?.timingsMatched ?? 0) > 0));
   console.log(count("Answer reports a table scan that never happened", (r) => (r.claimCheck?.inventedScans.length ?? 0) > 0));
   console.log(row("Model calls", (r) => r.modelCalls, 0));
   console.log(row("Model calls that saw a tool result", (r) => r.modelCallsWithToolResults, 0));
+  console.log(row("Tool results in the final input", (r) => r.evidence?.delivered, 0));
   console.log(row("Tool calls", (r) => r.toolCalls, 0));
   console.log(row("Tool errors", (r) => r.toolErrors, 0));
   console.log(row("Guard trips", (r) => r.guardrailTrips, 0));
