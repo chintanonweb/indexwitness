@@ -153,6 +153,8 @@ With every result sent, the same tab [has a tool result after every step](docs/s
 - Token counts and costs come from the CLI's usage report. Sentry's cost estimate is lower: the CLI figure was about 1.5x higher in the later runs compared, and about 2.3x higher in the first few.
 - One early v1 run exists in Sentry but was made before runs were saved to disk, so it is not in the tables.
 
+Next tests (from the post's comments): reserve one extra call for a gate rewrite; check quoted plan lines and timings before shipping the answer, not after; render the deterministic parts of the report from verified data.
+
 ## License
 
 [MIT](LICENSE)
