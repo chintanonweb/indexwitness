@@ -121,7 +121,7 @@ function chatOutputMessages(action: AgentAction | null, rawText: string, callId:
     ];
   }
   if (action?.type === "final") {
-    return [{ role: "assistant", parts: [{ type: "text", content: action.diagnosis || action.thought || rawText }] }];
+    return [{ role: "assistant", parts: [{ type: "text", content: [action.diagnosis, action.speedup_note].filter(Boolean).join("\n\n") || action.thought || rawText }] }];
   }
   return [{ role: "assistant", parts: [{ type: "text", content: rawText }] }];
 }
@@ -553,6 +553,8 @@ export async function runAgent(options: RunOptions): Promise<AgentRunResult> {
                     name: "evidence_gate",
                     ok: false,
                     resultPreview: `Answer rejected: ${finished} tool calls finished, but only ${delivered} results were in the model's input.`,
+                    // Kept for audit: the model never sees the rejected answer again.
+                    fullResult: { diagnosis: action.diagnosis, indexSql: action.index_sql, speedupNote: action.speedup_note },
                     timestamp: new Date().toISOString(),
                   });
                   // Drop the rejected answer so the model writes a new one from the full results.

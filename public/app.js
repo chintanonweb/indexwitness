@@ -542,7 +542,7 @@
     if (typeof args.sql === 'string') block('SQL', args.sql);
     const rest = Object.fromEntries(Object.entries(args).filter(([k]) => k !== 'sql'));
     if (Object.keys(rest).length) block('Arguments', json(rest));
-    if (step.fullResult !== undefined && step.fullResult !== null) block('Result', json(step.fullResult));
+    if (step.fullResult !== undefined && step.fullResult !== null) block(step.kind === 'guard' ? 'Rejected answer' : 'Result', json(step.fullResult));
     else if (step.kind === 'model' && step.thought && step.resultPreview) block('Reply', step.resultPreview);
     if (!blocks.length) return null;
     return el('details', null, el('summary', { text: step.kind === 'model' ? 'Reply' : 'Result' }), ...blocks);
