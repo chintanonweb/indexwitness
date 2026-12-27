@@ -1,0 +1,29 @@
+{
+  "name": "indexwitness",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A database tuning agent instrumented with Sentry Agent Tracing.",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "start": "tsx src/server.ts",
+    "seed": "tsx scripts/seed.ts",
+    "agent": "tsx scripts/run-agent.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "summary": "tsx scripts/summarize-runs.ts"
+  },
+  "dependencies": {
+    "@sentry/node": "^11.29.0",
+    "dotenv": "^16.4.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vitest": "^5.1.2"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}
