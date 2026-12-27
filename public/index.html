@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'" />
+  <meta name="description" content="IndexWitness tunes a slow SQLite query and shows whether the agent's answer was backed by evidence." />
+  <meta name="theme-color" content="#0b0f12" />
+  <title>IndexWitness: Find the query plan. Prove the fix.</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <a class="skip-link" href="#detail">Skip to run detail</a>
+
+  <header class="site-header">
+    <div class="wrap site-header__inner">
+      <div class="brand">
+        <svg class="brand__mark" viewBox="0 0 32 32" width="34" height="34" aria-hidden="true" focusable="false">
+          <path d="M4 7h24M4 15h11M4 23h7" fill="none" stroke="#5d6d75" stroke-width="2.6" stroke-linecap="round" />
+          <circle cx="21" cy="19" r="6" fill="none" stroke="#3ddc97" stroke-width="2.6" />
+          <path d="m25.5 23.5 4 4" fill="none" stroke="#3ddc97" stroke-width="2.6" stroke-linecap="round" />
+        </svg>
+        <div>
+          <h1>IndexWitness</h1>
+          <p class="brand__tagline">Find the query plan. Prove the fix.</p>
+        </div>
+      </div>
+      <div class="site-header__status">
+        <a id="demo-link" class="header-link" href="demo.mp4" hidden>Watch the demo</a>
+        <span id="connection-pill" class="pill pill--warn" hidden></span>
+        <span id="sentry-pill" class="pill">Checking Sentry</span>
+        <span id="model-badge" class="model-badge" hidden></span>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div id="replay-notice" class="notice" hidden>
+      <strong>Recorded runs.</strong>
+      This hosted page replays <code>data/runs.json</code>;
+      <a href="https://github.com/chintanonweb/indexwitness">clone the repo</a> to run the agent.
+    </div>
+    <div id="error-banner" class="notice notice--error" role="alert" hidden>
+      <span id="error-text"></span>
+      <button type="button" id="error-dismiss" class="btn btn--small">Dismiss</button>
+    </div>
+    <p id="announcer" class="sr-only" role="status"></p>
+
+    <section class="modes" aria-label="Agent versions">
+      <article class="mode">
+        <h2><span class="tag">v1</span> Naive loop</h2>
+        <button type="button" class="btn" id="run-naive" disabled>Run v1</button>
+        <p>Tool results are logged but never sent to the model.</p>
+        <div class="mode__last" id="last-naive"></div>
+      </article>
+      <article class="mode">
+        <h2><span class="tag">v1+</span> Naive loop + results</h2>
+        <button type="button" class="btn" id="run-feedback" disabled>Run v1+</button>
+        <p>Same prompt as v1. Tool results go into the next prompt.</p>
+        <div class="mode__last" id="last-feedback"></div>
+      </article>
+      <article class="mode">
+        <h2><span class="tag">v2</span> Guarded loop</h2>
+        <button type="button" class="btn btn--primary" id="run-guarded" disabled>Run v2</button>
+        <p>Tool results, a stricter prompt, a checklist and a loop guard.</p>
+        <div class="mode__last" id="last-guarded"></div>
+      </article>
+    </section>
+
+    <div class="workspace">
+      <section class="runs" aria-labelledby="runs-title">
+        <div class="runs__head">
+          <h2 id="runs-title">Runs</h2>
+          <span id="run-count"></span>
+        </div>
+        <ul id="run-list" class="runs__list"></ul>
+      </section>
+      <section id="detail" class="detail" aria-label="Run detail" tabindex="-1">
+        <p class="empty">Loading runs</p>
+      </section>
+    </div>
+  </main>
+
+  <footer class="wrap site-footer">
+    <p>Latency and query plans are read from SQLite, outside the model loop. Step details come from the recorded run.</p>
+  </footer>
+
+  <noscript><p class="wrap">This dashboard needs JavaScript to load the recorded runs.</p></noscript>
+  <script src="app.js" defer></script>
+</body>
+</html>
