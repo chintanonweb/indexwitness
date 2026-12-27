@@ -1,22 +1,22 @@
 # Demo narration transcript
 
-The 92-second demo has spoken narration plus on-screen captions, so it works with or without sound. Audio was generated with the macOS Samantha voice. Every number in the narration is from `data/runs.json` at the time of recording.
+The 92-second demo has spoken narration plus on-screen captions, so it works with or without sound. The narration is a synthetic voice (Kokoro, voice `af_heart`). Its numbers come from `data/runs.json`.
 
 The dashboard shown in the live-run section is an earlier version (19 runs), from before the later experiments; the final card carries the 69-run totals: 16 of 16 answers without the original plan invented a scan, and 0 of 22 with it did.
 
 | Time | Narration |
 | --- | --- |
-| 0:00–0:04 | This is IndexWitness: it tunes SQLite queries, and traces every step with Sentry. |
-| 0:05–0:22 | Watch a real run, sped up four times. A query plan shows how SQLite runs the query, and an index lets it skip rows. The agent reads the plan, times the query, adds an index, then answers. Every tool call works. But here, the results are only logged. They never go back into the model's prompt. |
-| 0:23–0:29 | It finished 3.7 times faster. It blames a full scan of orders. The real plan scanned only the small customers table. |
-| 0:30–0:37 | A second query: units sold for one product. The agent blames a full scan of order_items. But SQLite read it through an index and scanned orders. |
-| 0:38–0:44 | The evidence was right there: nine tool calls succeeded, and every result was marked never sent to the model. The agent saw none of them. |
-| 0:45–0:52 | In Sentry: nine tool calls on the left. On the right, the model's input: the task and its own notes. No plan, no benchmark. So it guessed. |
-| 0:53–0:59 | Version two sends every result back. Same model. The input holds the plans and timings, and the answer matches the evidence. |
-| 1:00–1:08 | Keeping only the last three results seems fair. But the original plan and first benchmark are gone. The model invents the before, and blames the wrong table. Every finished trimmed answer did this. |
-| 1:09–1:17 | So the runner checks the trace itself. Green steps with missing evidence raise a Sentry Issue, with the claim beside the real plan. And a Sentry monitor watches new runs on its own. |
-| 1:18–1:25 | Across sixty-nine runs, with the plan in the prompt: zero invented scans in twenty-two answers, against sixteen of sixteen without it. |
-| 1:25–1:32 | The lesson: check what was in the model's final input, not just what your tools returned. Code and the live replay are linked below. |
+| 0:00 to 0:05 | This is IndexWitness, an agent that speeds up slow database queries. |
+| 0:05 to 0:23 | Here's a real run, at four times normal speed. The agent looks at the tables, reads the query plan, times the query, and adds an index. Every step works. But I left one thing out on purpose: the results are saved to a log, and the agent never gets to see them. |
+| 0:23 to 0:30 | The query is now 3.7 times faster. But the full scan it blames never happened. |
+| 0:30 to 0:38 | Same story on a second query. It's 141 times faster, and the agent blames the wrong table again. |
+| 0:38 to 0:45 | The evidence was right there. It just never reached the model. |
+| 0:45 to 0:53 | Sentry shows it clearly. Nine tool calls on the left. On the right, the model is only reading its own notes. |
+| 0:53 to 1:00 | This version gets every result back. Now the explanation matches the real plan. |
+| 1:00 to 1:09 | Now the sneaky one. To save tokens, I kept only the last three results. The original plan is gone, so the agent makes one up. |
+| 1:09 to 1:18 | So missing evidence now raises an issue in Sentry, with the agent's claim right next to the real plan. |
+| 1:18 to 1:25 | With the original plan in the prompt, none of the twenty-two answers invented a scan. |
+| 1:25 to 1:32 | Without it, all sixteen did. So check what your model actually saw. |
 
 On-screen captions (also burned into the video):
 
