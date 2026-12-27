@@ -12,7 +12,8 @@
     "agent": "tsx scripts/run-agent.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "summary": "tsx scripts/summarize-runs.ts"
+    "summary": "tsx scripts/summarize-runs.ts",
+    "check:misses": "tsx scripts/check-misses.ts"
   },
   "dependencies": {
     "@sentry/node": "^11.29.0",

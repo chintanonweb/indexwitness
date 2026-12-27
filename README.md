@@ -148,10 +148,12 @@ With every result sent, the same tab [has a tool result after every step](docs/s
 - In one gated run (`run_my5jr5op_aa5d01`) the gate let an unsupported answer through on the last step. That was in the first 6 gated runs. The hole was then closed, and nothing leaked in the next 6.
 - Feedback made the explanations match the evidence. It did not reliably make the queries faster.
 - The v2 loop guard and evidence checklist never fired in these runs, so they are unproven.
-- The claim check only catches a full scan of a named table, and only in the diagnosis and speedup note. Closing remarks are not checked, and at least three are wrong (`run_my5gi2bf_41af6d`, `run_my5i16eu_90df76` and `run_my5ppkns_ac15a7`). Quoted timings match within 2% or 0.5 ms.
+- The claim check only catches a full scan of a named table, and only in the diagnosis and speedup note. It also misses most other wordings. `npm run check:misses` runs it over 60 planted answers, written without seeing the check: it flagged 4 of 24 invented scans, 0 of 12 other plan errors, and 3 of 24 correct answers (all three say a scan did *not* happen). Treat it as a tripwire. The scan counts in the results were also confirmed by reading all 38 answers against their plans. Closing remarks are not checked, and at least three are wrong (`run_my5gi2bf_41af6d`, `run_my5i16eu_90df76` and `run_my5ppkns_ac15a7`). Quoted timings match within 2% or 0.5 ms.
 - The first two versions of the check raised false alarms on v2 answers. Claim fields were recomputed with the final version, so three older v2 traces in Sentry still carry them.
 - Token counts and costs come from the CLI's usage report. Sentry's cost estimate is lower: the CLI figure was about 1.5x higher in the later runs compared, and about 2.3x higher in the first few.
 - One early v1 run exists in Sentry but was made before runs were saved to disk, so it is not in the tables.
+
+When the gate rejects an answer, the full text is kept in the run log and on its chat span. Runs recorded so far keep only the first 200 characters in the log.
 
 Next tests (from the post's comments): reserve one extra call for a gate rewrite; check quoted plan lines and timings before shipping the answer, not after; render the deterministic parts of the report from verified data.
 
